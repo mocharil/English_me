@@ -40,6 +40,8 @@ export interface TodayLog {
   done: Partial<Record<PlanStepId, string>>;
 }
 
+export type GameId = 'match' | 'sprint' | 'sound';
+
 export interface AppState {
   version: 1;
   updatedAt: number;
@@ -59,6 +61,7 @@ export interface AppState {
   daily: Record<string, number>; // yyyy-mm-dd -> xp earned that day
   mistakes: Mistake[];
   today: TodayLog;
+  records?: Partial<Record<GameId, number>>; // best result per game (match: seconds, others: correct answers)
   settings: { rate: number; voice: string; autoplay: boolean };
 }
 
@@ -181,6 +184,13 @@ function mergeToday(a?: TodayLog, b?: TodayLog): TodayLog {
   return a.date > b.date ? a : b;
 }
 
+function mergeRecords(a: AppState['records'] = {}, b: AppState['records'] = {}): AppState['records'] {
+  const out = { ...b, ...a };
+  if (a.match !== undefined && b.match !== undefined) out.match = Math.min(a.match, b.match);
+  for (const id of ['sprint', 'sound'] as const) if (a[id] !== undefined && b[id] !== undefined) out[id] = Math.max(a[id], b[id]);
+  return out;
+}
+
 /** Merge two states (local + remote) so progress from several devices is never lost. */
 export function mergeStates(a: AppState, b: AppState): AppState {
   const newer = a.updatedAt >= b.updatedAt ? a : b;
@@ -217,6 +227,7 @@ export function mergeStates(a: AppState, b: AppState): AppState {
     xp: Math.max(a.xp, b.xp),
     mistakes: [...mistakeMap.values()],
     today: mergeToday(a.today, b.today),
+    records: mergeRecords(a.records, b.records),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   };
 }

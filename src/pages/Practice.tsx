@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react';
 import { getLessons } from '../content';
 import { ExerciseView } from '../components/ExerciseView';
-import { Icon, type IconName } from '../components/Icon';
+import { Art, ComboPill, Mascot } from '../components/Art';
+import type { ArtName } from '../components/artwork';
+import { Icon } from '../components/Icon';
+import { Split } from '../components/Split';
 import { FocusBar, Kbd, Marked, say, SpeakButton, StrengthMeter } from '../components/ui';
+import { GAMES, recordText } from '../lib/games';
 import { useHotkeys } from '../lib/keys';
 import { navigate } from '../lib/nav';
 import { dueCards } from '../lib/plan';
@@ -21,6 +25,7 @@ import { nextIntervalLabel, review, type Card, type Grade } from '../lib/srs';
 import { stopSpeaking } from '../lib/speech';
 import { addXp, clearMistake, getState, logActivity, markDone, recordMistake, update, useAppState } from '../lib/store';
 import { shuffle } from '../lib/text';
+import { Game } from './Games';
 
 export function Practice({ mode }: { mode?: string }) {
   switch (mode) {
@@ -30,6 +35,10 @@ export function Practice({ mode }: { mode?: string }) {
     case 'speaking':
     case 'mistakes':
       return <ExerciseSession key={mode} mode={mode} />;
+    case 'match':
+    case 'sprint':
+    case 'sound':
+      return <Game key={mode} id={mode} />;
     default:
       return <Hub />;
   }
@@ -46,20 +55,20 @@ function Hub() {
   const due = dueCards(s).length;
   const total = Object.keys(s.cards).length;
   const wrong = s.mistakes.length;
-  const rows: { id: PracticeMode; icon: IconName; title: string; desc: string; count: string; empty?: boolean }[] = [
+  const rows: { id: PracticeMode; icon: ArtName; title: string; desc: string; count: string; empty?: boolean }[] = [
     {
       id: 'cards',
-      icon: 'cards',
+      icon: 'skill-cards',
       title: 'Kartu kata',
       desc: 'Ingat arti kata sebelum lupa',
       count: due ? `${due} kata siap` : total ? 'Latihan bebas' : 'Selesaikan 1 lesson dulu',
       empty: !total,
     },
-    { id: 'listening', icon: 'headphones', title: 'Listening', desc: 'Dengar kalimat, lalu ketik', count: `${LISTENING_SIZE} kalimat` },
-    { id: 'speaking', icon: 'mic', title: 'Speaking', desc: 'Tirukan contoh, dinilai dari suaramu', count: `${SPEAKING_SIZE} kalimat` },
+    { id: 'listening', icon: 'skill-listening', title: 'Listening', desc: 'Dengar kalimat, lalu ketik', count: `${LISTENING_SIZE} kalimat` },
+    { id: 'speaking', icon: 'skill-speaking', title: 'Speaking', desc: 'Tirukan contoh, dinilai dari suaramu', count: `${SPEAKING_SIZE} kalimat` },
     {
       id: 'mistakes',
-      icon: 'retry',
+      icon: 'skill-mistakes',
       title: 'Perbaiki kesalahan',
       desc: 'Ulangi soal yang pernah salah',
       count: wrong ? `${wrong} soal` : 'Tidak ada',
@@ -70,23 +79,40 @@ function Hub() {
   const ordered = [...rows.filter((r) => r.id === best), ...rows.filter((r) => r.id !== best)];
 
   return (
-    <div className="page narrow">
+    <div className="page">
       <header className="page-head">
         <h1>Latihan</h1>
-        <p className="muted">Pilih satu skill. Setiap sesi 3 sampai 5 menit.</p>
       </header>
-      <section className="sheet practice-list">
-        {ordered.map((r) => (
-          <button key={r.id} className={`practice-row ${r.id === best ? 'best' : ''}`} disabled={r.empty} onClick={() => navigate(`/practice/${r.id}`)}>
-            <Icon name={r.icon} size={24} />
-            <span className="grow">
-              <strong>{r.title}</strong>
-              <span className="muted">{r.desc}</span>
-            </span>
-            <span className="muted count">{r.count}</span>
-            {r.id === best ? <span className="btn primary">Mulai</span> : <Icon name="right" size={18} />}
-          </button>
-        ))}
+      <section className="block">
+        <h2>Main sebentar</h2>
+        <div className="games">
+          {GAMES.map((g) => (
+            <button key={g.id} className="game-tile" onClick={() => navigate(`/practice/${g.id}`)}>
+              <Art name={`game-${g.id}`} size={104} />
+              <span>
+                <strong>{g.title}</strong>
+                <span>{g.desc}</span>
+                <small>{recordText(g.id, s.records?.[g.id])}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="block">
+        <h2>Latih skill</h2>
+        <div className="skills">
+          {ordered.map((r) => (
+            <button key={r.id} className="sheet skill-tile" disabled={r.empty} onClick={() => navigate(`/practice/${r.id}`)}>
+              <Art name={r.icon} size={72} />
+              <span className="grow">
+                <strong>{r.title}</strong>
+                <span className="muted">{r.desc}</span>
+                <small className="muted">{r.count}</small>
+              </span>
+              {r.id === best && !r.empty && <span className="btn primary">Mulai</span>}
+            </button>
+          ))}
+        </div>
       </section>
       <WordList />
     </div>
@@ -124,22 +150,24 @@ function WordList() {
     <section className="words">
       <div className="words-head">
         <h2>Kata saya</h2>
-        <label className="search">
-          <Icon name="search" size={18} />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kata atau arti" aria-label="Cari kata atau arti" />
-        </label>
-      </div>
-      <div className="chip-select" role="group" aria-label="Saring kata">
-        {chips.map(([id, label]) => (
-          <button key={id} className="chip-btn" aria-pressed={filter === id} onClick={() => setFilter(id)}>
-            {label}
-          </button>
-        ))}
+        <div className="words-tools">
+          <label className="search">
+            <Icon name="search" size={18} />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kata atau arti" aria-label="Cari kata atau arti" />
+          </label>
+          <div className="chip-select" role="group" aria-label="Saring kata">
+            {chips.map(([id, label]) => (
+              <button key={id} className="chip-btn" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
       {shown.length ? (
-        <ul className="sheet word-list">
+        <ul className="word-list">
           {shown.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} className="sheet">
               <div className="word-main">
                 <strong>{c.word}</strong>
                 <SpeakButton text={c.word} />
@@ -150,8 +178,10 @@ function WordList() {
                   <Marked text={c.example} word={c.word} />
                 </span>
               </div>
-              <StrengthMeter card={c} />
-              <span className="muted word-due">{dueText(c)}</span>
+              <div className="word-foot">
+                <StrengthMeter card={c} />
+                <span className="muted word-due">Review {dueText(c)}</span>
+              </div>
             </li>
           ))}
         </ul>
@@ -168,26 +198,34 @@ function WordList() {
 }
 
 // ---------------- Finished / empty ----------------
-function Summary({ title, lines, again }: { title: string; lines: string[]; again?: () => void }) {
+function Summary({ title, lines, again, empty }: { title: string; lines: string[]; again?: () => void; empty?: boolean }) {
   return (
     <div className="focus">
-      <div className="focus-body done-page">
-        <h1>
-          <mark>{title}</mark>
-        </h1>
-        {lines.map((l) => (
-          <p key={l}>{l}</p>
-        ))}
-        <div className="row wrap">
-          <button className="btn primary big" autoFocus onClick={() => navigate('/home')}>
-            Selesai <Kbd>Enter</Kbd>
-          </button>
-          {again && (
-            <button className="btn ghost big" onClick={again}>
-              Satu sesi lagi
+      <FocusBar value={empty ? 0 : 1} count="" onClose={leave} />
+      <div className="focus-body">
+        <Split
+          className="cover done-page"
+          ask={empty ? <Art name="scene-empty" className="scene" /> : <Mascot pose="cheer" phrase={['Good work today!', 'Kerja bagus hari ini!']} size={210} />}
+        >
+          <h1>
+            <mark>{title}</mark>
+          </h1>
+          {lines.map((l) => (
+            <p key={l} className="big-text">
+              {l}
+            </p>
+          ))}
+          <div className="row wrap">
+            <button className="btn primary big" autoFocus onClick={() => navigate('/home')}>
+              Selesai <Kbd>Enter</Kbd>
             </button>
-          )}
-        </div>
+            {again && (
+              <button className="btn ghost big" onClick={again}>
+                Satu sesi lagi
+              </button>
+            )}
+          </div>
+        </Split>
       </div>
     </div>
   );
@@ -243,7 +281,7 @@ function CardSession() {
     !!card,
   );
 
-  if (!cards.length) return <Summary title="Belum ada kata" lines={['Kata dari setiap lesson yang kamu selesaikan akan muncul di sini.']} />;
+  if (!cards.length) return <Summary empty title="Belum ada kata" lines={['Kata dari setiap lesson yang kamu selesaikan akan muncul di sini.']} />;
   if (!card) {
     return (
       <Summary
@@ -256,7 +294,7 @@ function CardSession() {
   return (
     <div className="focus">
       <FocusBar value={i / queue.length} count={`${i + 1} dari ${queue.length}`} onClose={leave} />
-      <div className="focus-body">
+      <div className="focus-body cards">
         <p className="ex-type">{rev ? 'Apa bahasa Inggrisnya?' : 'Apa artinya?'}</p>
         <div className="flashcard sheet">
           <div className="fc-front">
@@ -326,9 +364,10 @@ function ExerciseSession({ mode }: { mode: ExerciseMode }) {
   const items = useMemo(() => buildSet(mode), [mode, round]);
   const [i, setI] = useState(0);
   const [right, setRight] = useState(0);
+  const [combo, setCombo] = useState(0);
   const item = items[i];
 
-  if (!items.length) return <Summary title="Tidak ada kesalahan" lines={['Soal yang kamu jawab salah akan terkumpul di sini untuk dilatih ulang.']} />;
+  if (!items.length) return <Summary empty title="Tidak ada kesalahan" lines={['Soal yang kamu jawab salah akan terkumpul di sini untuk dilatih ulang.']} />;
 
   if (!item) {
     const left = getState().mistakes.length;
@@ -345,11 +384,15 @@ function ExerciseSession({ mode }: { mode: ExerciseMode }) {
 
   return (
     <div className="focus">
-      <FocusBar value={i / items.length} count={`${i + 1} dari ${items.length}`} onClose={leave} />
+      <FocusBar value={i / items.length} count={`${i + 1} dari ${items.length}`} onClose={leave}>
+        <ComboPill combo={combo} />
+      </FocusBar>
       <div className="focus-body">
         <ExerciseView
           key={`${round}-${i}`}
           exercise={item.exercise}
+          combo={combo}
+          onAnswer={(ok) => setCombo(ok ? combo + 1 : 0)}
           onDone={(r) => {
             stopSpeaking();
             const total = right + (r.ok ? 1 : 0);

@@ -8,8 +8,10 @@ import { Practice } from './pages/Practice';
 import { PlacementTest } from './pages/PlacementTest';
 import { Progress } from './pages/Progress';
 import { Settings } from './pages/Settings';
+import { Art } from './components/Art';
+import type { ArtName } from './components/artwork';
 import { ConnectionBadge } from './components/ConnectionBadge';
-import { Icon, type IconName } from './components/Icon';
+import { Icon } from './components/Icon';
 
 function useRoute(): string[] {
   const read = () => (window.location.hash.replace(/^#\/?/, '') || 'home').split('/');
@@ -25,11 +27,11 @@ function useRoute(): string[] {
   return route;
 }
 
-const TABS: { id: string; icon: IconName; label: string }[] = [
-  { id: 'home', icon: 'today', label: 'Hari ini' },
-  { id: 'learn', icon: 'book', label: 'Belajar' },
-  { id: 'practice', icon: 'practice', label: 'Latihan' },
-  { id: 'progress', icon: 'trend', label: 'Progres' },
+const TABS: { id: string; icon: ArtName; label: string }[] = [
+  { id: 'home', icon: 'a2-05', label: 'Hari ini' },
+  { id: 'learn', icon: 'badge-books', label: 'Belajar' },
+  { id: 'practice', icon: 'target', label: 'Latihan' },
+  { id: 'progress', icon: 'badge-medal', label: 'Progres' },
 ];
 
 export function App() {
@@ -70,11 +72,13 @@ export function App() {
   return (
     <div className="app">
       <nav className="nav" aria-label="Menu utama">
-        <span className="brand">English Me</span>
+        <span className="brand">
+          <Art name="mascot-wave" size={38} /> English Me
+        </span>
         <div className="tabs">
           {TABS.map((t) => (
             <a key={t.id} href={`#/${t.id}`} className="tab" aria-current={current(t.id)}>
-              <Icon name={t.icon} size={22} />
+              <Art name={t.icon} size={30} />
               <span>{t.label}</span>
             </a>
           ))}

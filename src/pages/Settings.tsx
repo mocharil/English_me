@@ -9,7 +9,7 @@ import { LEVELS, type Level } from '../types';
 
 export function Settings() {
   return (
-    <div className="page narrow">
+    <div className="page settings-page">
       <header className="page-head">
         <h1>Akun dan pengaturan</h1>
       </header>

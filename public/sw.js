@@ -1,5 +1,5 @@
 // English Me service worker — makes the app work fully offline after the first visit.
-const CACHE = 'english-me-v4';
+const CACHE = 'english-me-v5';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 // Precache the shell AND the hashed JS/CSS that index.html references, so the app

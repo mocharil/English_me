@@ -17,7 +17,7 @@ export function useHotkeys(map: KeyMap, enabled = true) {
       const typing = !!el?.closest('input, textarea, select, [contenteditable="true"]');
       if (typing && !e.ctrlKey) return;
       // Audio, close and link controls keep their own Enter / Space behaviour.
-      if ((e.key === 'Enter' || e.key === ' ') && el?.closest('.speak-btn, .icon-btn, a, dialog')) return;
+      if ((e.key === 'Enter' || e.key === ' ') && el?.closest('.speak-btn, .bubble, .icon-btn, a, dialog')) return;
       const fn = ref.current[(e.ctrlKey ? 'Ctrl+' : '') + e.key];
       if (!fn) return;
       e.preventDefault();

@@ -15,10 +15,12 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
 }
 
 export const sfx = {
-  correct() {
+  /** The pitch climbs with every correct answer in a row. */
+  correct(combo = 1) {
     try {
-      tone(660, 0, 0.12);
-      tone(880, 0.1, 0.18);
+      const up = 2 ** (Math.min(Math.max(combo, 1) - 1, 8) / 12);
+      tone(660 * up, 0, 0.12);
+      tone(880 * up, 0.1, 0.18);
     } catch {
       /* audio not available */
     }

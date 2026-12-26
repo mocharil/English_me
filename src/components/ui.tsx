@@ -78,14 +78,15 @@ export function StrengthMeter({ card }: { card: Card }) {
 }
 
 /** Top bar for focus screens (tests and practice sessions). */
-export function FocusBar({ value, count, onClose }: { value: number; count: string; onClose: () => void }) {
+export function FocusBar({ value, count, onClose, children }: { value: number; count: string; onClose: () => void; children?: ReactNode }) {
   return (
     <header className="focus-bar">
       <button className="icon-btn" aria-label="Tutup" onClick={onClose}>
         <Icon name="close" size={22} />
       </button>
-      <Bar value={value} className="grow" label="Kemajuan sesi" />
+      <Bar value={value} className="grow marker" label="Kemajuan sesi" />
       <span className="focus-count">{count}</span>
+      {children}
     </header>
   );
 }

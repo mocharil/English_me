@@ -1,5 +1,8 @@
 import { useLessons } from '../content';
+import { Art } from '../components/Art';
+import { BadgeCard } from '../components/BadgeCard';
 import { Bar } from '../components/ui';
+import { badges } from '../lib/badges';
 import { navigate } from '../lib/nav';
 import { LEVEL_INFO, SKILL_LABEL } from '../lib/placement';
 import { levelProgress } from '../lib/recommend';
@@ -15,36 +18,44 @@ export function Progress() {
   const mastered = cards.filter((c) => c.interval >= 21).length;
   const done = Object.keys(s.lessons).length;
   const lastTest = s.tests[s.tests.length - 1];
+  const list = badges(s, lessons);
+  const all = [...list.filter((b) => b.now >= b.goal), ...list.filter((b) => b.now < b.goal)];
 
   return (
-    <div className="page narrow">
+    <div className="page progress">
       <header className="page-head">
         <h1>Progres</h1>
         <p className="muted">
-          {s.level ? `Belajar di level ${s.level}, ` : ''}
-          {done} lesson selesai.
+          {s.level ? `Belajar di level ${s.level}.` : 'Belum tes level.'}
         </p>
       </header>
-      <dl className="sheet facts-row">
-        <div>
+      <dl className="stats">
+        <div className="sheet">
+          <Art name="streak" size={60} />
           <dt>Streak</dt>
           <dd>{st.current} hari</dd>
           <dd className="muted">terbaik {st.best}</dd>
         </div>
-        <div>
+        <div className="sheet">
+          <Art name="star" size={60} />
           <dt>Total XP</dt>
-          <dd>{s.xp}</dd>
+          <dd>{s.xp.toLocaleString('id-ID')}</dd>
         </div>
-        <div>
+        <div className="sheet">
+          <Art name="skill-cards" size={60} />
           <dt>Kata dipelajari</dt>
           <dd>{cards.length}</dd>
           <dd className="muted">{mastered} dikuasai</dd>
         </div>
+        <div className="sheet">
+          <Art name="badge-books" size={60} />
+          <dt>Lesson selesai</dt>
+          <dd>{done}</dd>
+          <dd className="muted">dari {lessons.length}</dd>
+        </div>
       </dl>
 
       <XpChart daily={s.daily} goal={dailyGoalXp(s)} />
-
-      <PrePost />
 
       <section className="sheet pad">
         <h2>Lesson per level</h2>
@@ -62,35 +73,48 @@ export function Progress() {
         })}
       </section>
 
+      <section className="block badges-block">
+        <h2>
+          Badge <span className="muted">{all.filter((b) => b.now >= b.goal).length} dari {all.length}</span>
+        </h2>
+        <ul className="badges">
+          {all.map((b) => (
+            <BadgeCard key={b.id} b={b} />
+          ))}
+        </ul>
+      </section>
+
+      <PrePost />
+
       <section className="sheet pad">
         <h2>Tes level</h2>
-      {lastTest ? (
-        <>
-          <strong>
-            Terakhir {lastTest.assessed ?? 'Pre-A1'}
-            {lastTest.assessed && `, ${LEVEL_INFO[lastTest.assessed].name}`}
-          </strong>
-          <div className="muted">{new Date(lastTest.date).toLocaleDateString('id-ID', { dateStyle: 'long' })}</div>
-          {(Object.keys(lastTest.bySkill) as Skill[]).map((k) => {
-            const { c, t } = lastTest.bySkill[k];
-            return (
-              <div key={k} className="skill-row">
-                <span>{SKILL_LABEL[k]}</span>
-                <Bar value={t ? c / t : 0} className="grow" label={SKILL_LABEL[k]} />
-                <span className="muted">{t ? `${c} dari ${t}` : 'tidak diuji'}</span>
-              </div>
-            );
-          })}
-          {s.tests.length > 1 && (
-            <p className="muted">Riwayat: {s.tests.map((t) => t.assessed ?? 'Pre-A1').join(', ')}</p>
-          )}
-        </>
-      ) : (
-        <p className="muted">Belum pernah tes level.</p>
-      )}
-      <button className="btn ghost" onClick={() => navigate('/test')}>
-        {lastTest ? 'Ulangi tes level' : 'Ikuti tes level'}
-      </button>
+        {lastTest ? (
+          <>
+            <strong>
+              Terakhir {lastTest.assessed ?? 'Pre-A1'}
+              {lastTest.assessed && `, ${LEVEL_INFO[lastTest.assessed].name}`}
+            </strong>
+            <div className="muted">{new Date(lastTest.date).toLocaleDateString('id-ID', { dateStyle: 'long' })}</div>
+            {(Object.keys(lastTest.bySkill) as Skill[]).map((k) => {
+              const { c, t } = lastTest.bySkill[k];
+              return (
+                <div key={k} className="skill-row">
+                  <span>{SKILL_LABEL[k]}</span>
+                  <Bar value={t ? c / t : 0} className="grow" label={SKILL_LABEL[k]} />
+                  <span className="muted">{t ? `${c} dari ${t}` : 'tidak diuji'}</span>
+                </div>
+              );
+            })}
+            {s.tests.length > 1 && (
+              <p className="muted">Riwayat: {s.tests.map((t) => t.assessed ?? 'Pre-A1').join(', ')}</p>
+            )}
+          </>
+        ) : (
+          <p className="muted">Belum pernah tes level.</p>
+        )}
+        <button className="btn ghost" onClick={() => navigate('/test')}>
+          {lastTest ? 'Ulangi tes level' : 'Ikuti tes level'}
+        </button>
       </section>
     </div>
   );

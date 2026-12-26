@@ -69,8 +69,7 @@ export const SKILL_TIPS: Record<Skill, string> = {
 
 export function greeting(): string {
   const h = new Date().getHours();
-  if (h < 11) return 'Good morning';
-  if (h < 15) return 'Good afternoon';
-  if (h < 19) return 'Good evening';
-  return 'Good night';
+  // "Good night" is only for saying goodbye, so it is never a greeting here.
+  if (h < 12) return 'Good morning';
+  return h < 18 ? 'Good afternoon' : 'Good evening';
 }

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { findLesson, useLessons } from '../content';
+import { findLesson, getLessons, useLessons } from '../content';
+import { Art, ComboPill, lessonArt, Mascot, Stars, useReaction } from '../components/Art';
+import { NewBadges } from '../components/BadgeCard';
 import { ExerciseView, type ExerciseResult } from '../components/ExerciseView';
 import { FeedbackBar, Options } from '../components/FeedbackBar';
 import { Icon } from '../components/Icon';
+import { Split } from '../components/Split';
 import { VisualBlock } from '../components/Visuals';
 import { Confetti, Kbd, Marked, say, SpeakButton } from '../components/ui';
+import { lessonStars, newBadges, type Badge } from '../lib/badges';
 import { useHotkeys } from '../lib/keys';
 import { navigate } from '../lib/nav';
 import { clearSession, getSession, lessonPhases, PHASE_LABEL, saveSession, type Phase } from '../lib/session';
@@ -21,6 +25,7 @@ interface LessonResult {
   post: number | null;
   xp: number;
   newWords: number;
+  badges: Badge[];
 }
 
 export function LessonPlayer({ id }: { id: string }) {
@@ -28,7 +33,7 @@ export function LessonPlayer({ id }: { id: string }) {
   const lesson = findLesson(id);
   if (!lesson) {
     return (
-      <div className="page narrow">
+      <div className="page">
         <p>Lesson tidak ditemukan.</p>
         <button className="btn primary" onClick={() => navigate('/learn')}>
           Kembali ke daftar lesson
@@ -55,6 +60,8 @@ function Player({ lesson }: { lesson: Lesson }) {
   const [practiceScore, setPracticeScore] = useState<number | null>(saved?.practiceScore ?? null);
   const [preScore, setPreScore] = useState<number | null>(saved?.preScore ?? null);
   const [result, setResult] = useState<LessonResult | null>(null);
+  const [combo, setCombo] = useState(0);
+  const onAnswer = (ok: boolean) => setCombo((c) => (ok ? c + 1 : 0));
 
   const idx = phase === 'done' ? phases.length : phases.indexOf(phase);
 
@@ -112,7 +119,8 @@ function Player({ lesson }: { lesson: Lesson }) {
   }
 
   function finish(practice: number, post: number | null) {
-    const before = getState().lessons[lesson.id];
+    const start = getState();
+    const before = start.lessons[lesson.id];
     // 10 XP per exercise right first time + completion bonus + post-test bonus (max 20).
     const firstTryCorrect = Math.round((practice / 100) * lesson.exercises.length);
     const xp = firstTryCorrect * 10 + (before ? 5 : 20) + (post !== null ? Math.round(post / 5) : 0);
@@ -148,7 +156,7 @@ function Player({ lesson }: { lesson: Lesson }) {
     logActivity('lesson', lesson.id, practice, { pre, post, xp, level: lesson.level });
     clearSession(lesson.id);
     sfx.finish();
-    setResult({ practice, pre: pre ?? before?.pre ?? null, post, xp, newWords });
+    setResult({ practice, pre: pre ?? before?.pre ?? null, post, xp, newWords, badges: newBadges(start, getState(), getLessons()) });
     window.scrollTo(0, 0);
     setPhase('done');
   }
@@ -179,7 +187,9 @@ function Player({ lesson }: { lesson: Lesson }) {
             );
           })}
         </ol>
-        <span className="focus-count">{lesson.level}</span>
+        <span className="focus-side">
+          {(phase === 'practice' || phase === 'post') && combo > 1 ? <ComboPill combo={combo} /> : <span className="focus-count">{lesson.level}</span>}
+        </span>
       </header>
 
       {phase === 'pre' && lesson.quiz && (
@@ -205,6 +215,8 @@ function Player({ lesson }: { lesson: Lesson }) {
             key={pos}
             exercise={lesson.exercises[item.i]}
             count={item.retry ? 'Ulangi yang tadi salah' : `Soal ${pos + 1} dari ${lesson.exercises.length}`}
+            combo={combo}
+            onAnswer={onAnswer}
             onDone={onExercise}
           />
         </div>
@@ -213,6 +225,8 @@ function Player({ lesson }: { lesson: Lesson }) {
         <Quiz
           key="post"
           mode="post"
+          combo={combo}
+          onAnswer={onAnswer}
           lesson={lesson}
           items={lesson.quiz}
           onDone={(score) => {
@@ -243,12 +257,16 @@ function Quiz({
   lesson,
   items,
   skippable,
+  combo = 0,
+  onAnswer,
   onDone,
 }: {
   mode: 'pre' | 'post';
   lesson: Lesson;
   items: QuizItem[];
   skippable?: boolean;
+  combo?: number;
+  onAnswer?: (ok: boolean) => void;
   onDone: (score: number) => void;
 }) {
   const [started, setStarted] = useState(false);
@@ -257,27 +275,52 @@ function Quiz({
   const [correct, setCorrect] = useState(0);
   const q = items[i];
   const isPre = mode === 'pre';
+  const reveal = picked !== null && !isPre;
+  const ok = picked === q.answer;
+  const reaction = useReaction(reveal ? ok : null, combo);
 
   if (!started) {
     return (
       <div className="focus-body">
-        <h1>{isPre ? lesson.title : 'Post-test'}</h1>
-        {isPre && <p className="muted">{lesson.titleId}</p>}
-        <p>
-          {isPre
-            ? `Mulai dengan ${items.length} soal singkat untuk tahu titik awalmu. Salah itu wajar, materinya memang belum kamu pelajari.`
-            : 'Soalnya sama seperti pre-test. Lihat seberapa jauh kamu berkembang.'}
-        </p>
-        <div className="row wrap">
-          <button className="btn primary big" autoFocus onClick={() => setStarted(true)}>
-            Mulai {isPre ? 'pre-test' : 'post-test'}
-          </button>
-          {isPre && skippable && (
-            <button className="btn ghost big" onClick={() => onDone(-1)}>
-              Lewati, sudah pernah
-            </button>
+        <Split
+          className="cover"
+          ask={
+            isPre ? (
+              <div className="art-panel">
+                <Art name={lessonArt(lesson)} />
+              </div>
+            ) : (
+              <Mascot pose="wave" phrase={['Show me what you’ve got!', 'Tunjukkan kemampuanmu!']} size={210} />
+            )
+          }
+        >
+          <h1>{isPre ? lesson.title : 'Post-test'}</h1>
+          {isPre && <p className="muted big-text">{lesson.titleId}</p>}
+          {isPre && <p>{lesson.intro}</p>}
+          {isPre && (
+            <ul className="facts">
+              <li>Grammar: {lesson.grammar.title}</li>
+              <li>
+                {lesson.vocab.length} kata, {lesson.exercises.length} soal latihan
+              </li>
+            </ul>
           )}
-        </div>
+          <p>
+            {isPre
+              ? `Mulai dengan ${items.length} soal singkat untuk tahu titik awalmu. Salah itu wajar, materinya memang belum kamu pelajari.`
+              : 'Soalnya sama seperti pre-test. Lihat seberapa jauh kamu berkembang.'}
+          </p>
+          <div className="row wrap">
+            <button className="btn primary big" autoFocus onClick={() => setStarted(true)}>
+              Mulai {isPre ? 'pre-test' : 'post-test'}
+            </button>
+            {isPre && skippable && (
+              <button className="btn ghost big" onClick={() => onDone(-1)}>
+                Lewati, sudah pernah
+              </button>
+            )}
+          </div>
+        </Split>
       </div>
     );
   }
@@ -287,7 +330,10 @@ function Quiz({
     setPicked(k);
     const ok = k === q.answer;
     if (ok) setCorrect((c) => c + 1);
-    if (!isPre) (ok ? sfx.correct : sfx.wrong)();
+    if (isPre) return;
+    if (ok) sfx.correct(combo + 1);
+    else sfx.wrong();
+    onAnswer?.(ok);
   }
 
   function next() {
@@ -297,24 +343,30 @@ function Quiz({
     } else onDone(Math.round((correct / items.length) * 100));
   }
 
-  const reveal = picked !== null && !isPre;
-  const ok = picked === q.answer;
   const nextLabel = i + 1 < items.length ? 'Lanjut' : isPre ? 'Mulai belajar' : 'Lihat hasil';
   return (
     <div className="focus-body">
-      <p className="ex-type">
-        Soal {i + 1} dari {items.length}, pilih jawaban yang benar
-      </p>
-      <div className="prompt" dangerouslySetInnerHTML={{ __html: promptHtml(q.prompt, reveal ? q.options[q.answer] : undefined) }} />
-      <Options
-        options={q.options}
-        picked={picked}
-        answer={q.answer}
-        reveal={reveal}
-        locked={picked !== null}
-        unsure={isPre ? 'Belum tahu' : undefined}
-        onPick={choose}
-      />
+      <Split
+        ask={
+          <>
+            <p className="ex-type">
+              Soal {i + 1} dari {items.length}, pilih jawaban yang benar
+            </p>
+            <div className="prompt" dangerouslySetInnerHTML={{ __html: promptHtml(q.prompt, reveal ? q.options[q.answer] : undefined) }} />
+            <Mascot pose={reaction.pose} phrase={reaction.phrase} size={150} />
+          </>
+        }
+      >
+        <Options
+          options={q.options}
+          picked={picked}
+          answer={q.answer}
+          reveal={reveal}
+          locked={picked !== null}
+          unsure={isPre ? 'Belum tahu' : undefined}
+          onPick={choose}
+        />
+      </Split>
       {picked !== null &&
         (reveal ? (
           <FeedbackBar
@@ -322,6 +374,7 @@ function Quiz({
             title={ok ? 'Benar' : 'Belum tepat'}
             answer={ok ? undefined : q.options[q.answer]}
             explanation={q.explanation}
+            pose={reaction.pose}
             next={nextLabel}
             onNext={next}
           />
@@ -338,42 +391,73 @@ function Result({ lesson, r }: { lesson: Lesson; r: LessonResult }) {
   const gain = hasCompare ? r.post! - r.pre! : 0;
   const main = r.post ?? r.practice;
   return (
-    <div className="focus-body done-page">
+    <div className="focus-body">
       <Confetti />
-      <h1>
-        <mark>{main >= 80 ? 'Luar biasa' : main >= 50 ? 'Kerja bagus' : 'Terus berlatih'}</mark>
-      </h1>
-      <p>Lesson “{lesson.title}” selesai.</p>
+      <Split
+        className="cover done-page"
+        ask={
+          <>
+            <Art name="scene-trophy" className="scene" />
+            <Stars n={lessonStars({ bestScore: r.practice, post: r.post ?? undefined })} size={52} />
+          </>
+        }
+      >
+        <h1>
+          <mark>{main >= 80 ? 'Luar biasa' : main >= 50 ? 'Kerja bagus' : 'Terus berlatih'}</mark>
+        </h1>
+        <p className="big-text">Lesson “{lesson.title}” selesai.</p>
 
-      {hasCompare && (
-        <section className="sheet growth" aria-label="Perkembanganmu">
-          <Growth label="Sebelum" value={r.pre!} kind="pre" />
-          <Growth label="Sesudah" value={r.post!} kind="post" />
-          <p className="muted">
-            {gain > 0
-              ? `Naik ${gain} poin setelah belajar.`
-              : gain === 0 && r.post === 100
-                ? 'Sempurna sejak awal.'
-                : 'Coba ulangi lesson ini besok, biasanya hasilnya naik.'}
-          </p>
-        </section>
-      )}
-
-      <ul className="facts">
-        <li>{r.practice}% latihan benar di percobaan pertama</li>
-        <li>+{r.xp} XP</li>
-        {r.newWords > 0 && <li>{r.newWords} kata baru masuk ke kartu kata</li>}
-      </ul>
-      <div className="row wrap">
-        <button className="btn primary big" autoFocus onClick={() => navigate('/home')}>
-          Kembali ke rencana hari ini
-        </button>
-        {r.newWords > 0 && (
-          <button className="btn ghost big" onClick={() => navigate('/practice/cards')}>
-            Review katanya sekarang
-          </button>
+        {hasCompare && (
+          <section className="sheet growth" aria-label="Perkembanganmu">
+            <Growth label="Sebelum" value={r.pre!} kind="pre" />
+            <Growth label="Sesudah" value={r.post!} kind="post" />
+            <p className="muted">
+              {gain > 0
+                ? `Naik ${gain} poin setelah belajar.`
+                : gain === 0 && r.post === 100
+                  ? 'Sempurna sejak awal.'
+                  : 'Coba ulangi lesson ini besok, biasanya hasilnya naik.'}
+            </p>
+          </section>
         )}
-      </div>
+
+        <ul className="earned">
+          <li>
+            <Art name="star" size={40} />
+            <span>
+              <strong>+{r.xp} XP</strong>
+              <small>dari lesson ini</small>
+            </span>
+          </li>
+          <li>
+            <Art name="target" size={40} />
+            <span>
+              <strong>{r.practice}%</strong>
+              <small>benar di percobaan pertama</small>
+            </span>
+          </li>
+          {r.newWords > 0 && (
+            <li>
+              <Art name="skill-cards" size={40} />
+              <span>
+                <strong>{r.newWords} kata baru</strong>
+                <small>masuk ke kartu kata</small>
+              </span>
+            </li>
+          )}
+        </ul>
+        <NewBadges list={r.badges} />
+        <div className="row wrap">
+          <button className="btn primary big" autoFocus onClick={() => navigate('/home')}>
+            Kembali ke rencana hari ini
+          </button>
+          {r.newWords > 0 && (
+            <button className="btn ghost big" onClick={() => navigate('/practice/match')}>
+              Main dengan kata barunya
+            </button>
+          )}
+        </div>
+      </Split>
     </div>
   );
 }
@@ -410,12 +494,18 @@ function Vocab({ lesson, onNext }: { lesson: Lesson; onNext: () => void }) {
 
   return (
     <div className="focus-body wide">
-      <h1>{lesson.title}</h1>
-      <p>{lesson.intro}</p>
-      <h2 className="block-title">Kosakata baru</h2>
-      <p className="muted">
-        Tebak artinya dulu, lalu buka kartunya. {flipped.size} dari {lesson.vocab.length} terbuka.
-      </p>
+      <header className="study-head">
+        <span className="tile-art">
+          <Art name={lessonArt(lesson)} size={64} />
+        </span>
+        <div>
+          <h1>Kosakata baru</h1>
+          <p className="muted">
+            Tebak artinya dulu, lalu buka kartunya. {flipped.size} dari {lesson.vocab.length} terbuka.
+          </p>
+        </div>
+      </header>
+      {!lesson.quiz?.length && <p>{lesson.intro}</p>}
       <div className="vocab-grid">
         {lesson.vocab.map((v, i) => {
           const on = flipped.has(i);
@@ -458,39 +548,43 @@ function Grammar({ lesson, onNext, hasDialogue }: { lesson: Lesson; onNext: () =
       <h1>{g.title}</h1>
       {g.summary && <div className="summary" dangerouslySetInnerHTML={{ __html: miniMarkdown(g.summary) }} />}
 
-      {g.visuals?.map((v, i) => <VisualBlock key={i} v={v} />)}
+      <div className="study-cols">
+        {!!g.visuals?.length && <div className="study-col">{g.visuals.map((v, i) => <VisualBlock key={i} v={v} />)}</div>}
 
-      <div className="explain">
-        {g.explanation.split(/\n{2,}/).map((c, i) => (
-          <div key={i} dangerouslySetInnerHTML={{ __html: miniMarkdown(c) }} />
-        ))}
-      </div>
+        <div className="study-col">
+          <div className="explain">
+            {g.explanation.split(/\n{2,}/).map((c, i) => (
+              <div key={i} dangerouslySetInnerHTML={{ __html: miniMarkdown(c) }} />
+            ))}
+          </div>
 
-      <h2 className="block-title">Contoh</h2>
-      <ul className="sheet examples">
-        {g.examples.map((e, i) => (
-          <li key={i}>
-            <SpeakButton text={e.en} />
-            <div>
-              <strong>{e.en}</strong>
-              <div className="muted">{e.id}</div>
+          <h2 className="block-title">Contoh</h2>
+          <ul className="sheet examples">
+            {g.examples.map((e, i) => (
+              <li key={i}>
+                <SpeakButton text={e.en} />
+                <div>
+                  <strong>{e.en}</strong>
+                  <div className="muted">{e.id}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {g.tip && (
+            <div className="callout">
+              <h2 className="block-title">Sering salah</h2>
+              <div dangerouslySetInnerHTML={{ __html: miniMarkdown(g.tip) }} />
             </div>
-          </li>
-        ))}
-      </ul>
-
-      {g.tip && (
-        <div className="callout">
-          <h2 className="block-title">Sering salah</h2>
-          <div dangerouslySetInnerHTML={{ __html: miniMarkdown(g.tip) }} />
+          )}
+          {g.mnemonic && (
+            <div className="callout">
+              <h2 className="block-title">Cara gampang ingat</h2>
+              <div dangerouslySetInnerHTML={{ __html: miniMarkdown(g.mnemonic) }} />
+            </div>
+          )}
         </div>
-      )}
-      {g.mnemonic && (
-        <div className="callout">
-          <h2 className="block-title">Cara gampang ingat</h2>
-          <div dangerouslySetInnerHTML={{ __html: miniMarkdown(g.mnemonic) }} />
-        </div>
-      )}
+      </div>
       <NextBar label={hasDialogue ? 'Lanjut ke percakapan' : 'Mulai latihan'} onNext={onNext} />
     </div>
   );
@@ -530,29 +624,38 @@ function Dialogue({ lesson, onNext }: { lesson: Lesson; onNext: () => void }) {
   const playing = active !== null;
   return (
     <div className="focus-body wide">
-      <h1>Dengarkan percakapannya</h1>
-      <p className="muted">Putar dulu tanpa teks. Setelah itu tampilkan teksnya dan putar lagi sambil membaca.</p>
-      <div className="row wrap">
-        <button className="btn ghost" onClick={playing ? stop : playAll}>
-          <Icon name={playing ? 'stop' : 'play'} /> {playing ? 'Berhenti' : 'Putar semua'}
-        </button>
-        <button className="btn ghost" aria-pressed={!hidden} onClick={() => setHidden(!hidden)}>
-          <Icon name={hidden ? 'eye' : 'eyeOff'} /> {hidden ? 'Tampilkan teks' : 'Sembunyikan teks'}
-        </button>
-      </div>
-      <ul className="dialogue">
-        {lines.map((d, i) => (
-          <li key={i} className={`${speakers.indexOf(d.speaker) % 2 ? 'b' : 'a'} ${active === i ? 'active' : ''}`}>
-            <div className="speaker">{d.speaker}</div>
-            <div className="line">
-              <span className={hidden ? 'blurred' : ''} aria-hidden={hidden}>
-                {d.text}
-              </span>
-              <SpeakButton text={d.text} />
+      <Split
+        className="talk"
+        ask={
+          <>
+            <h1>Dengarkan percakapannya</h1>
+            <p className="muted">Putar dulu tanpa teks. Setelah itu tampilkan teksnya dan putar lagi sambil membaca.</p>
+            <div className="row wrap">
+              <button className="btn ghost" onClick={playing ? stop : playAll}>
+                <Icon name={playing ? 'stop' : 'play'} /> {playing ? 'Berhenti' : 'Putar semua'}
+              </button>
+              <button className="btn ghost" aria-pressed={!hidden} onClick={() => setHidden(!hidden)}>
+                <Icon name={hidden ? 'eye' : 'eyeOff'} /> {hidden ? 'Tampilkan teks' : 'Sembunyikan teks'}
+              </button>
             </div>
-          </li>
-        ))}
-      </ul>
+            <Mascot pose="listen" size={190} className={playing ? 'dancing' : ''} />
+          </>
+        }
+      >
+        <ul className="dialogue">
+          {lines.map((d, i) => (
+            <li key={i} className={`${speakers.indexOf(d.speaker) % 2 ? 'b' : 'a'} ${active === i ? 'active' : ''}`}>
+              <div className="speaker">{d.speaker}</div>
+              <div className="line">
+                <span className={hidden ? 'blurred' : ''} aria-hidden={hidden}>
+                  {d.text}
+                </span>
+                <SpeakButton text={d.text} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Split>
       <NextBar label="Mulai latihan" onNext={onNext} />
     </div>
   );

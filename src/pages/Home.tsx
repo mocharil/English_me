@@ -1,15 +1,19 @@
 import { useMemo } from 'react';
 import { useLessons } from '../content';
+import { Art, Mascot, type Phrase } from '../components/Art';
+import type { ArtName } from '../components/artwork';
 import { Icon } from '../components/Icon';
 import { Bar, Marked, SpeakButton } from '../components/ui';
+import { badges } from '../lib/badges';
+import { gameOfTheDay, recordText } from '../lib/games';
 import { navigate } from '../lib/nav';
 import { SKILL_LABEL } from '../lib/placement';
 import { dailyPlan, type PlanStep } from '../lib/plan';
 import { greeting, levelProgress, readyToLevelUp, recommendedLessons, weakestSkill } from '../lib/recommend';
 import { lessonPhases, PHASE_LABEL } from '../lib/session';
-import { dailyGoalXp, streak, update, useAppState, type Skill } from '../lib/store';
+import { dailyGoalXp, streak, update, useAppState, type PlanStepId, type Skill } from '../lib/store';
 import { useSyncStatus } from '../lib/sync';
-import { todayKey } from '../lib/text';
+import { daysBetween, todayKey } from '../lib/text';
 
 const SKILL_HREF: Record<Skill, string> = {
   listening: '/practice/listening',
@@ -17,109 +21,171 @@ const SKILL_HREF: Record<Skill, string> = {
   grammar: '/learn',
   reading: '/learn',
 };
+const SKILL_ART: Record<Skill, ArtName> = {
+  listening: 'skill-listening',
+  vocab: 'skill-cards',
+  grammar: 'b2-02',
+  reading: 'badge-books',
+};
+const STEP_ART: Record<PlanStepId, ArtName> = {
+  review: 'skill-cards',
+  lesson: 'badge-books',
+  speaking: 'skill-speaking',
+  listening: 'skill-listening',
+};
 
 export function Home() {
   const s = useAppState();
   const lessons = useLessons();
   const plan = dailyPlan(s, lessons);
   const todo = plan.filter((p) => !p.done);
-  const minutes = todo.reduce((a, p) => a + p.minutes, 0);
-  const extra = recommendedLessons(s, lessons, 1)[0];
+  const game = gameOfTheDay();
 
   return (
     <div className="page home">
-      <div className="home-main">
-        <header className="page-head">
-          <h1>
-            {greeting()}, {s.profile.name || 'friend'}
-          </h1>
-          <p className="muted">
-            {todo.length
-              ? `${todo.length} langkah ${todo.length < plan.length ? 'lagi' : 'hari ini'}, sekitar ${minutes} menit.`
-              : 'Rencana hari ini selesai. Sampai besok!'}
-          </p>
-        </header>
-
-        <Notice />
-
-        <section className="sheet plan" aria-label="Rencana hari ini">
-          {plan.map((p) => (p === todo[0] ? <CurrentStep key={p.id} step={p} /> : <StepRow key={p.id} step={p} />))}
-          {!todo.length && extra && (
-            <button className="plan-row" onClick={() => navigate(`/lesson/${extra.id}`)}>
-              <Icon name="book" />
-              <span className="grow">Masih semangat? Mulai “{extra.title}”</span>
-              <Icon name="right" size={18} />
-            </button>
-          )}
-        </section>
-
-        <WordOfTheDay />
-      </div>
-
-      <aside className="home-side">
-        <Goal />
-        <NeedsWork />
-        {s.profile.reason && (
-          <div className="side-block">
-            <h2 className="side-title">Alasanmu belajar</h2>
-            <p>{s.profile.reason}</p>
-          </div>
-        )}
-      </aside>
+      <Notice />
+      {todo[0] ? <Hero step={todo[0]} left={todo.length} total={plan.length} minutes={todo.reduce((a, p) => a + p.minutes, 0)} /> : <AllDone />}
+      <Goal />
+      <section className="tiles" aria-label="Sisa rencana hari ini">
+        {[...todo.slice(1), ...plan.filter((p) => p.done)].map((p) => (
+          <StepTile key={p.id} step={p} />
+        ))}
+        <button className="sheet tile-link play" onClick={() => navigate(`/practice/${game.id}`)}>
+          <span className="tile-art">
+            <Art name={`game-${game.id}`} size={52} />
+          </span>
+          <span className="grow">
+            <strong>Main: {game.title}</strong>
+            <span className="muted">{recordText(game.id, s.records?.[game.id])}</span>
+          </span>
+        </button>
+      </section>
+      <WordOfTheDay />
+      <NeedsWork />
+      <NextBadge />
     </div>
   );
 }
 
-function StepRow({ step }: { step: PlanStep }) {
-  if (step.done) {
-    return (
-      <div className="plan-row done">
-        <span className="tick on">
-          <Icon name="check" size={14} />
-        </span>
-        <span className="grow">{step.title}</span>
-        <span className="sr-only">selesai</span>
-      </div>
-    );
-  }
+const DAILY: Phrase[] = [
+  ['Ready? Let’s go!', 'Siap? Ayo mulai!'],
+  ['You’ve got this!', 'Kamu pasti bisa!'],
+  ['Small steps, every day.', 'Langkah kecil, setiap hari.'],
+  ['Let’s give it a go!', 'Yuk, kita coba!'],
+  ['Practice makes perfect.', 'Makin sering latihan, makin mahir.'],
+];
+
+function useHello(resuming: boolean): Phrase {
+  const s = useAppState();
+  if (resuming) return ['Let’s pick up where we left off.', 'Ayo lanjut dari yang terakhir.'];
+  const last = Object.keys(s.daily).sort().pop();
+  if (last && daysBetween(last, todayKey()) > 2) return ['Long time no see!', 'Lama tak jumpa!'];
+  return DAILY[new Date().getDate() % DAILY.length];
+}
+
+function Hello() {
+  const s = useAppState();
   return (
-    <button className="plan-row" onClick={() => navigate(step.href)}>
-      <span className="tick" />
-      <span className="grow">{step.lesson ? `Lesson: ${step.title}` : step.title}</span>
-      <span className="muted">{step.minutes} menit</span>
-    </button>
+    <h1 className="hello">
+      {greeting()}, {s.profile.name || 'friend'}
+    </h1>
   );
 }
 
-function CurrentStep({ step }: { step: PlanStep }) {
+/** The one thing to do now. */
+function Hero({ step, left, total, minutes }: { step: PlanStep; left: number; total: number; minutes: number }) {
   const s = useAppState();
   const lessons = useLessons();
   const { lesson, session } = step;
+  const phrase = useHello(!!session);
   const phases = lesson ? lessonPhases(lesson) : [];
   const at = session ? phases.indexOf(session.phase) : 0;
-  const total = lesson ? levelProgress(s, lessons, lesson.level).total : 0;
+  const inLevel = lesson ? levelProgress(s, lessons, lesson.level).total : 0;
   return (
-    <div className="plan-now">
-      {lesson && (
-        <p className="muted">
-          Lesson {lesson.level}, {lesson.order} dari {total}
-        </p>
-      )}
-      <h2>{step.title}</h2>
-      <p className="muted">{step.desc}</p>
-      {session && (
-        <div className="resume">
-          <p className="muted">Lanjut dari bagian {PHASE_LABEL[session.phase]}</p>
-          <div className="stages" role="img" aria-label={`${at} dari ${phases.length} bagian selesai`}>
-            {phases.map((p, i) => (
-              <span key={p} className={i < at ? 'on' : ''} />
-            ))}
-          </div>
+    <section className="sheet hero" aria-label="Langkah berikutnya">
+      <div className="hero-text">
+        <div>
+          <Hello />
+          <p className="muted">
+            {left} langkah {left < total ? 'lagi' : 'hari ini'}, sekitar {minutes} menit.
+          </p>
         </div>
-      )}
-      <button className="btn primary big" onClick={() => navigate(step.href)}>
-        {session ? 'Lanjutkan' : 'Mulai'}
+        <div>
+          {lesson && (
+            <p className="tag">
+              Lesson {lesson.level}, {lesson.order} dari {inLevel}
+            </p>
+          )}
+          <h2>{step.title}</h2>
+          <p className="muted big-text">{step.desc}</p>
+        </div>
+        {session && (
+          <div className="resume">
+            <p className="muted">Lanjut dari bagian {PHASE_LABEL[session.phase]}</p>
+            <div className="stages" role="img" aria-label={`${at} dari ${phases.length} bagian selesai`}>
+              {phases.map((p, i) => (
+                <span key={p} className={i < at ? 'on' : ''} />
+              ))}
+            </div>
+          </div>
+        )}
+        <button className="btn primary big" onClick={() => navigate(step.href)}>
+          {session ? 'Lanjutkan' : 'Mulai'} <Icon name="right" size={18} />
+        </button>
+      </div>
+      <Mascot pose="wave" phrase={phrase} size={190} />
+    </section>
+  );
+}
+
+function AllDone() {
+  const s = useAppState();
+  const lessons = useLessons();
+  const extra = recommendedLessons(s, lessons, 1)[0];
+  return (
+    <section className="sheet hero" aria-label="Rencana hari ini selesai">
+      <div className="hero-text">
+        <Hello />
+        <div>
+          <h2>Rencana hari ini selesai</h2>
+          <p className="muted big-text">Sampai besok! Istirahat juga bagian dari belajar.</p>
+        </div>
+        {extra && (
+          <button className="btn ghost big" onClick={() => navigate(`/lesson/${extra.id}`)}>
+            Masih semangat? Mulai “{extra.title}”
+          </button>
+        )}
+      </div>
+      <Art name="scene-done" className="scene" />
+    </section>
+  );
+}
+
+function StepTile({ step }: { step: PlanStep }) {
+  const body = (
+    <>
+      <span className="tile-art">
+        <Art name={STEP_ART[step.id]} size={52} />
+      </span>
+      <span className="grow">
+        <strong>{step.lesson ? `Lesson: ${step.title}` : step.title}</strong>
+        <span className="muted">{step.done ? 'Selesai hari ini' : `${step.minutes} menit`}</span>
+      </span>
+    </>
+  );
+  if (!step.done) {
+    return (
+      <button className="sheet tile-link" onClick={() => navigate(step.href)}>
+        {body}
       </button>
+    );
+  }
+  return (
+    <div className="sheet tile-link done">
+      {body}
+      <span className="tick on">
+        <Icon name="check" size={14} />
+      </span>
     </div>
   );
 }
@@ -189,22 +255,31 @@ function Goal() {
   });
   return (
     <section className="sheet goal-sheet" aria-label="Target hari ini">
-      <p>
+      <p className="goal-head">
+        <span>{today >= goal ? 'Target tercapai' : 'Target hari ini'}</span>
         <strong>
           {today} dari {goal} XP
         </strong>
-        {today >= goal && <span className="muted"> tercapai</span>}
       </p>
       <Bar value={today / goal} className="marker" label="Target XP hari ini" />
       <ul className="week">
         {days.map((d) => (
           <li key={d.k} className={d.k === todayKey() ? 'today' : ''}>
+            <span className={`dot ${d.on ? 'on' : ''}`} role="img" aria-label={d.on ? 'belajar' : 'belum belajar'}>
+              {d.on && <Icon name="check" size={16} />}
+            </span>
             <span>{d.label}</span>
-            <span className={`dot ${d.on ? 'on' : ''}`} role="img" aria-label={d.on ? 'belajar' : 'belum belajar'} />
           </li>
         ))}
       </ul>
-      <p className="streak">{st.current ? `Streak ${st.current} hari` : 'Belajar hari ini untuk memulai streak'}</p>
+      <div className={`streak ${st.current ? '' : 'cold'}`}>
+        <Art name="streak" size={52} />
+        <div>
+          <strong>{st.current ? `Streak ${st.current} hari` : 'Belum ada streak'}</strong>
+          <p className="muted">{!st.current ? 'Belajar hari ini untuk memulainya.' : today ? 'Hari ini sudah aman.' : 'Belajar hari ini supaya tidak putus.'}</p>
+        </div>
+      </div>
+      {s.profile.reason && <p className="reason">Alasanmu belajar: {s.profile.reason}</p>}
     </section>
   );
 }
@@ -213,24 +288,49 @@ function NeedsWork() {
   const s = useAppState();
   const weak = weakestSkill(s);
   const items = [
-    ...(weak ? [{ label: SKILL_LABEL[weak], href: SKILL_HREF[weak] }] : []),
-    ...(s.mistakes.length ? [{ label: `${s.mistakes.length} soal yang pernah salah`, href: '/practice/mistakes' }] : []),
+    ...(weak ? [{ label: SKILL_LABEL[weak], href: SKILL_HREF[weak], art: SKILL_ART[weak] }] : []),
+    ...(s.mistakes.length ? [{ label: `${s.mistakes.length} soal yang pernah salah`, href: '/practice/mistakes', art: 'skill-mistakes' as ArtName }] : []),
   ];
   if (!items.length) return null;
   return (
-    <div className="side-block">
+    <section className="sheet pad needs">
       <h2 className="side-title">Perlu dilatih</h2>
       <ul className="link-list">
         {items.map((it) => (
           <li key={it.href}>
             <a href={`#${it.href}`}>
+              <Art name={it.art} size={40} />
               <span className="grow">{it.label}</span>
               <Icon name="right" size={18} />
             </a>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
+  );
+}
+
+/** The unearned badge that is closest to being finished. */
+function NextBadge() {
+  const s = useAppState();
+  const lessons = useLessons();
+  const next = badges(s, lessons)
+    .filter((b) => b.now < b.goal)
+    .sort((a, b) => b.now / b.goal - a.now / a.goal)[0];
+  if (!next) return null;
+  return (
+    <a className="sheet pad next-badge" href="#/progress">
+      <h2 className="side-title">Badge berikutnya</h2>
+      <Art name={next.art} size={64} />
+      <span>
+        <strong>{next.title}</strong>
+        <span className="muted">{next.desc}</span>
+      </span>
+      <Bar value={next.now / next.goal} className="marker" label={next.title} />
+      <span className="muted">
+        {next.now.toLocaleString('id-ID')} dari {next.goal.toLocaleString('id-ID')}
+      </span>
+    </a>
   );
 }
 
@@ -248,13 +348,18 @@ function WordOfTheDay() {
   }, [lessons, s.level]);
   if (!word) return null;
   return (
-    <section className="wotd" aria-label="Kata hari ini">
-      <p className="muted">Kata hari ini</p>
+    <section className="sheet pad wotd" aria-label="Kata hari ini">
+      <h2 className="side-title">Kata hari ini</h2>
       <div className="wotd-word">
         <mark>{word.word}</mark>
         <SpeakButton text={word.word} />
+        {word.emoji && (
+          <span className="wotd-pic" aria-hidden>
+            {word.emoji}
+          </span>
+        )}
       </div>
-      <p className="muted">{word.meaning}</p>
+      <p className="big-text">{word.meaning}</p>
       <p className="wotd-ex">
         <span>
           <Marked text={word.example} word={word.word} />

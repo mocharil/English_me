@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useHotkeys } from '../lib/keys';
 import { miniMarkdown } from '../lib/text';
+import { Mascot, type Pose } from './Art';
 import { Kbd, SpeakButton } from './ui';
 
 export type Tone = 'ok' | 'bad' | 'neutral';
@@ -14,6 +15,7 @@ export function FeedbackBar({
   note,
   explanation,
   next = 'Lanjut',
+  pose,
   onNext,
 }: {
   tone: Tone;
@@ -23,12 +25,14 @@ export function FeedbackBar({
   note?: string;
   explanation?: string;
   next?: string;
+  pose?: Pose; // the mascot, on screens too small to show it next to the question
   onNext: () => void;
 }) {
   useHotkeys({ Enter: onNext });
   return (
     <div className={`feedback ${tone}`} role="status">
       <div className="fb-inner">
+        {pose && <Mascot pose={pose} size={58} className="fb-mascot" />}
         <div className="fb-text">
           <div className="fb-title">{title}</div>
           {answer && (

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Exercise } from '../types';
 import { useHotkeys } from '../lib/keys';
 import { sfx } from '../lib/sfx';
 import { listenOnce, sttSupported } from '../lib/speech';
 import { getState } from '../lib/store';
 import { diffWords, judge, normalize, promptHtml, shuffle, similarity, type Verdict } from '../lib/text';
+import { Mascot, useReaction } from './Art';
 import { FeedbackBar, Options } from './FeedbackBar';
 import { Icon } from './Icon';
+import { Split } from './Split';
 import { Kbd, say, SpeakButton } from './ui';
 
 export interface ExerciseResult {
@@ -52,25 +54,48 @@ function Diff({ target, given }: { target: string; given: string }) {
   );
 }
 
-export function ExerciseView({ exercise, count, onDone }: { exercise: Exercise; count?: string; onDone: (r: ExerciseResult) => void }) {
+export function ExerciseView({
+  exercise,
+  count,
+  combo = 0,
+  onAnswer,
+  onDone,
+}: {
+  exercise: Exercise;
+  count?: string;
+  combo?: number; // correct answers in a row, kept by the parent
+  onAnswer?: (ok: boolean) => void; // as soon as the answer is known
+  onDone: (r: ExerciseResult) => void; // after "Lanjut"
+}) {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const given = useRef('');
 
   function finish(fb: Feedback, answer: string) {
     given.current = answer;
     setFeedback(fb);
-    if (fb.verdict === 'correct' || fb.verdict === 'almost') sfx.correct();
-    else if (fb.verdict === 'wrong') sfx.wrong();
+    if (fb.verdict === 'skipped') return; // not judged, so it neither builds nor breaks the combo
+    const right = fb.verdict !== 'wrong';
+    if (right) sfx.correct(combo + 1);
+    else sfx.wrong();
+    onAnswer?.(right);
   }
 
   const ok = feedback ? feedback.verdict !== 'wrong' : false;
   const label = TYPE_LABEL[exercise.type];
   const target = feedback?.verdict !== 'correct' ? feedback?.correctAnswer : undefined;
 
+  const reaction = useReaction(feedback ? ok : null, feedback?.verdict === 'skipped' ? 0 : combo);
+  const pose = feedback ? reaction.pose : exercise.type === 'listen' ? 'listen' : exercise.type === 'speak' ? 'wave' : 'think';
+
   return (
     <div className="exercise">
-      <p className="ex-type">{count ? `${count}, ${label}` : label[0].toUpperCase() + label.slice(1)}</p>
-      <Body exercise={exercise} locked={!!feedback} onCheck={finish} />
+      <Body
+        exercise={exercise}
+        locked={!!feedback}
+        onCheck={finish}
+        head={<p className="ex-type">{count ? `${count}, ${label}` : label[0].toUpperCase() + label.slice(1)}</p>}
+        foot={<Mascot pose={pose} phrase={reaction.phrase} size={150} />}
+      />
       {feedback && (
         <FeedbackBar
           tone={ok ? 'ok' : 'bad'}
@@ -79,6 +104,7 @@ export function ExerciseView({ exercise, count, onDone }: { exercise: Exercise; 
           answerView={target && feedback.diff ? <Diff target={target} given={given.current} /> : undefined}
           note={feedback.note}
           explanation={feedback.explanation}
+          pose={reaction.pose}
           onNext={() => onDone({ ok, given: given.current })}
         />
       )}
@@ -88,24 +114,27 @@ export function ExerciseView({ exercise, count, onDone }: { exercise: Exercise; 
 
 type CheckFn = (fb: Feedback, answer: string) => void;
 
-function Body({ exercise, locked, onCheck }: { exercise: Exercise; locked: boolean; onCheck: CheckFn }) {
+/** `head` (type of question) and `foot` (mascot) frame the question column of every exercise. */
+type Frame = { locked: boolean; onCheck: CheckFn; head: ReactNode; foot: ReactNode };
+
+function Body({ exercise, ...frame }: { exercise: Exercise } & Frame) {
   switch (exercise.type) {
     case 'mcq':
-      return <Mcq ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Mcq ex={exercise} {...frame} />;
     case 'fill':
-      return <Fill ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Fill ex={exercise} {...frame} />;
     case 'order':
-      return <Order ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Order ex={exercise} {...frame} />;
     case 'listen':
-      return <Listen ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Listen ex={exercise} {...frame} />;
     case 'speak':
-      return <Speak ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Speak ex={exercise} {...frame} />;
     case 'translate':
-      return <Translate ex={exercise} locked={locked} onCheck={onCheck} />;
+      return <Translate ex={exercise} {...frame} />;
   }
 }
 
-type P<T extends Exercise['type']> = { ex: Extract<Exercise, { type: T }>; locked: boolean; onCheck: CheckFn };
+type P<T extends Exercise['type']> = { ex: Extract<Exercise, { type: T }> } & Frame;
 
 function CheckButton({ disabled }: { disabled: boolean }) {
   return (
@@ -115,12 +144,19 @@ function CheckButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-function Mcq({ ex, locked, onCheck }: P<'mcq'>) {
+function Mcq({ ex, locked, onCheck, head, foot }: P<'mcq'>) {
   const [picked, setPicked] = useState<number | null>(null);
   const right = ex.options[ex.answer];
   return (
-    <>
-      <div className="prompt" dangerouslySetInnerHTML={{ __html: promptHtml(ex.prompt, locked ? right : undefined) }} />
+    <Split
+      ask={
+        <>
+          {head}
+          <div className="prompt" dangerouslySetInnerHTML={{ __html: promptHtml(ex.prompt, locked ? right : undefined) }} />
+          {foot}
+        </>
+      }
+    >
       <Options
         options={ex.options}
         picked={picked}
@@ -132,11 +168,11 @@ function Mcq({ ex, locked, onCheck }: P<'mcq'>) {
           onCheck({ verdict: i === ex.answer ? 'correct' : 'wrong', correctAnswer: right, explanation: ex.explanation }, ex.options[i]);
         }}
       />
-    </>
+    </Split>
   );
 }
 
-function Fill({ ex, locked, onCheck }: P<'fill'>) {
+function Fill({ ex, locked, onCheck, head, foot }: P<'fill'>) {
   const [val, setVal] = useState('');
   const [before, after] = ex.prompt.split(/_{2,}/);
   const check = () => {
@@ -145,38 +181,48 @@ function Fill({ ex, locked, onCheck }: P<'fill'>) {
     onCheck({ verdict: ok ? 'correct' : 'wrong', correctAnswer: ex.answers[0], explanation: ex.explanation, note: ok ? undefined : `Jawabanmu: ${val.trim()}` }, val);
   };
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        check();
-      }}
+    <Split
+      ask={
+        <>
+          {head}
+          {ex.hint && <p className="hint">Petunjuk: {ex.hint}</p>}
+          {foot}
+        </>
+      }
     >
-      {locked ? (
-        <div className="prompt fill-line" dangerouslySetInnerHTML={{ __html: promptHtml(ex.prompt, ex.answers[0]) }} />
-      ) : (
-        <div className="prompt fill-line">
-          {before}
-          <input
-            className="blank"
-            aria-label="Jawaban"
-            value={val}
-            autoFocus
-            autoCapitalize="off"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setVal(e.target.value)}
-            style={{ width: `${Math.max(6, val.length + 2)}ch` }}
-          />
-          {after}
-        </div>
-      )}
-      {ex.hint && <p className="hint">Petunjuk: {ex.hint}</p>}
-      {!locked && <CheckButton disabled={!val.trim()} />}
-    </form>
+      <form
+        className="sheet work-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          check();
+        }}
+      >
+        {locked ? (
+          <div className="prompt fill-line" dangerouslySetInnerHTML={{ __html: promptHtml(ex.prompt, ex.answers[0]) }} />
+        ) : (
+          <div className="prompt fill-line">
+            {before}
+            <input
+              className="blank"
+              aria-label="Jawaban"
+              value={val}
+              autoFocus
+              autoCapitalize="off"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setVal(e.target.value)}
+              style={{ width: `${Math.max(6, val.length + 2)}ch` }}
+            />
+            {after}
+          </div>
+        )}
+        {!locked && <CheckButton disabled={!val.trim()} />}
+      </form>
+    </Split>
   );
 }
 
-function Order({ ex, locked, onCheck }: P<'order'>) {
+function Order({ ex, locked, onCheck, head, foot }: P<'order'>) {
   const tiles = useMemo(() => {
     let s = shuffle(ex.words.map((w, i) => ({ w, i })));
     // avoid presenting the already-solved order
@@ -206,8 +252,15 @@ function Order({ ex, locked, onCheck }: P<'order'>) {
   useHotkeys(keys, !locked);
 
   return (
-    <>
-      <div className="prompt">{ex.translation}</div>
+    <Split
+      ask={
+        <>
+          {head}
+          <div className="prompt">{ex.translation}</div>
+          {foot}
+        </>
+      }
+    >
       <div className="order-answer" aria-label="Kalimatmu">
         {chosen.length === 0 && <span className="muted">Ketuk kata di bawah sesuai urutan</span>}
         {chosen.map((ti) => (
@@ -234,7 +287,7 @@ function Order({ ex, locked, onCheck }: P<'order'>) {
           Cek jawaban <Kbd>Enter</Kbd>
         </button>
       )}
-    </>
+    </Split>
   );
 }
 
@@ -246,7 +299,7 @@ function submitOnEnter(e: React.KeyboardEvent<HTMLTextAreaElement>) {
   }
 }
 
-function Listen({ ex, locked, onCheck }: P<'listen'>) {
+function Listen({ ex, locked, onCheck, head, foot }: P<'listen'>) {
   const [val, setVal] = useState('');
   useEffect(() => {
     if (getState().settings.autoplay) {
@@ -257,40 +310,49 @@ function Listen({ ex, locked, onCheck }: P<'listen'>) {
   // Replay without leaving the text box.
   useHotkeys({ 'Ctrl+ ': () => void say(ex.text) }, !locked);
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!val.trim()) return;
-        const { verdict } = judge(val, [ex.text]);
-        onCheck(
-          { verdict, correctAnswer: ex.text, diff: true, note: verdict === 'almost' ? 'Ada sedikit salah ketik, tetap dihitung benar.' : undefined },
-          val,
-        );
-      }}
+    <Split
+      ask={
+        <>
+          {head}
+          <div className="listen-buttons">
+            <SpeakButton text={ex.text} label="Putar" hint="Ctrl Spasi" />
+            <SpeakButton text={ex.text} slow label="Pelan" />
+          </div>
+          {foot}
+        </>
+      }
     >
-      <div className="listen-buttons">
-        <SpeakButton text={ex.text} label="Putar" hint="Ctrl Spasi" />
-        <SpeakButton text={ex.text} slow label="Pelan" />
-      </div>
-      <textarea
-        className="answer-box"
-        rows={2}
-        aria-label="Kalimat yang kamu dengar"
-        placeholder="Ketik yang kamu dengar"
-        value={val}
-        disabled={locked}
-        autoFocus
-        autoCapitalize="off"
-        spellCheck={false}
-        onChange={(e) => setVal(e.target.value)}
-        onKeyDown={submitOnEnter}
-      />
-      {!locked && <CheckButton disabled={!val.trim()} />}
-    </form>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!val.trim()) return;
+          const { verdict } = judge(val, [ex.text]);
+          onCheck(
+            { verdict, correctAnswer: ex.text, diff: true, note: verdict === 'almost' ? 'Ada sedikit salah ketik, tetap dihitung benar.' : undefined },
+            val,
+          );
+        }}
+      >
+        <textarea
+          className="answer-box"
+          rows={2}
+          aria-label="Kalimat yang kamu dengar"
+          placeholder="Ketik yang kamu dengar"
+          value={val}
+          disabled={locked}
+          autoFocus
+          autoCapitalize="off"
+          spellCheck={false}
+          onChange={(e) => setVal(e.target.value)}
+          onKeyDown={submitOnEnter}
+        />
+        {!locked && <CheckButton disabled={!val.trim()} />}
+      </form>
+    </Split>
   );
 }
 
-function Speak({ ex, locked, onCheck }: P<'speak'>) {
+function Speak({ ex, locked, onCheck, head, foot }: P<'speak'>) {
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState<{ text: string; score: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -331,88 +393,107 @@ function Speak({ ex, locked, onCheck }: P<'speak'>) {
   }
 
   return (
-    <>
-      <div className="prompt speak-text">{ex.text}</div>
-      <p className="muted">{ex.translation}</p>
-      <div className="listen-buttons">
-        <SpeakButton text={ex.text} label="Dengar contoh" />
-        <SpeakButton text={ex.text} slow label="Pelan" />
-      </div>
-      {!locked && (
+    <Split
+      ask={
         <>
-          <div aria-live="polite">
-            {heard && (
-              <div className="heard">
-                <p>
-                  Terdengar “{heard.text}”, cocok {Math.round(heard.score * 100)}%. Ulangi kata yang digarisbawahi:
-                </p>
-                <p className="heard-target">
-                  <Diff target={ex.text} given={heard.text} />
-                </p>
-              </div>
-            )}
-            {err && <p className="hint warn">{err}</p>}
-            {!canListen && <p className="hint">Penilaian suara butuh internet dan Chrome atau Edge. Tanpa itu, tirukan contohnya lalu tandai selesai.</p>}
-          </div>
-          <div className="row wrap">
-            {canListen && (
-              <button className={`btn primary ${listening ? 'live' : ''}`} onClick={record} disabled={listening}>
-                <Icon name="mic" /> {listening ? 'Mendengarkan…' : heard ? 'Coba lagi' : 'Mulai bicara'}
-              </button>
-            )}
-            <button
-              className={`btn ${canListen ? 'ghost' : 'primary'}`}
-              onClick={() => onCheck({ verdict: 'skipped', note: 'Dihitung selesai tanpa penilaian suara.' }, '(self)')}
-            >
-              Sudah saya ucapkan
-            </button>
-          </div>
+          {head}
+          <div className="prompt speak-text">{ex.text}</div>
+          <p className="muted">{ex.translation}</p>
+          {foot}
         </>
-      )}
-    </>
+      }
+    >
+      <div className="sheet work-card">
+        <p>Dengar contohnya, lalu tirukan dengan suara keras.</p>
+        <div className="listen-buttons">
+          <SpeakButton text={ex.text} label="Dengar contoh" />
+          <SpeakButton text={ex.text} slow label="Pelan" />
+        </div>
+        {!locked && (
+          <>
+            <div aria-live="polite">
+              {heard && (
+                <div className="heard">
+                  <p>
+                    Terdengar “{heard.text}”, cocok {Math.round(heard.score * 100)}%. Ulangi kata yang digarisbawahi:
+                  </p>
+                  <p className="heard-target">
+                    <Diff target={ex.text} given={heard.text} />
+                  </p>
+                </div>
+              )}
+              {err && <p className="hint warn">{err}</p>}
+              {!canListen && <p className="hint">Penilaian suara butuh internet dan Chrome atau Edge. Tanpa itu, tirukan contohnya lalu tandai selesai.</p>}
+            </div>
+            <div className="row wrap">
+              {canListen && (
+                <button className={`btn primary ${listening ? 'live' : ''}`} onClick={record} disabled={listening}>
+                  <Icon name="mic" /> {listening ? 'Mendengarkan…' : heard ? 'Coba lagi' : 'Mulai bicara'}
+                </button>
+              )}
+              <button
+                className={`btn ${canListen ? 'ghost' : 'primary'}`}
+                onClick={() => onCheck({ verdict: 'skipped', note: 'Dihitung selesai tanpa penilaian suara.' }, '(self)')}
+              >
+                Sudah saya ucapkan
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </Split>
   );
 }
 
-function Translate({ ex, locked, onCheck }: P<'translate'>) {
+function Translate({ ex, locked, onCheck, head, foot }: P<'translate'>) {
   const [val, setVal] = useState('');
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!val.trim()) return;
-        const { verdict, best } = judge(val, ex.answers);
-        const others = ex.answers.filter((a) => a !== best).slice(0, 2);
-        onCheck(
-          {
-            verdict,
-            correctAnswer: best,
-            diff: true,
-            note:
-              verdict === 'almost'
-                ? 'Ada salah ketik kecil, tetap dihitung benar.'
-                : verdict === 'wrong' && others.length
-                  ? `Juga benar: ${others.join(' / ')}`
-                  : undefined,
-          },
-          val,
-        );
-      }}
+    <Split
+      ask={
+        <>
+          {head}
+          <div className="prompt">{ex.source}</div>
+          {foot}
+        </>
+      }
     >
-      <div className="prompt">{ex.source}</div>
-      <textarea
-        className="answer-box"
-        rows={2}
-        aria-label="Terjemahan bahasa Inggris"
-        placeholder="Tulis dalam bahasa Inggris"
-        value={val}
-        disabled={locked}
-        autoFocus
-        autoCapitalize="sentences"
-        spellCheck={false}
-        onChange={(e) => setVal(e.target.value)}
-        onKeyDown={submitOnEnter}
-      />
-      {!locked && <CheckButton disabled={!val.trim()} />}
-    </form>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!val.trim()) return;
+          const { verdict, best } = judge(val, ex.answers);
+          const others = ex.answers.filter((a) => a !== best).slice(0, 2);
+          onCheck(
+            {
+              verdict,
+              correctAnswer: best,
+              diff: true,
+              note:
+                verdict === 'almost'
+                  ? 'Ada salah ketik kecil, tetap dihitung benar.'
+                  : verdict === 'wrong' && others.length
+                    ? `Juga benar: ${others.join(' / ')}`
+                    : undefined,
+            },
+            val,
+          );
+        }}
+      >
+        <textarea
+          className="answer-box"
+          rows={2}
+          aria-label="Terjemahan bahasa Inggris"
+          placeholder="Tulis dalam bahasa Inggris"
+          value={val}
+          disabled={locked}
+          autoFocus
+          autoCapitalize="sentences"
+          spellCheck={false}
+          onChange={(e) => setVal(e.target.value)}
+          onKeyDown={submitOnEnter}
+        />
+        {!locked && <CheckButton disabled={!val.trim()} />}
+      </form>
+    </Split>
   );
 }
